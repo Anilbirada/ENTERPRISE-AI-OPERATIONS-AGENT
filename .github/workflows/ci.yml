@@ -1,0 +1,83 @@
+name: Enterprise AI Ops CI/CD
+
+on:
+  push:
+    branches: [main, deploy/enterprise-ai-ops]
+  pull_request:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  quality-and-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+      - name: Run automated pytest suite
+        run: pytest backend/tests/test_enterprise_ops.py -v
+      - name: Secret & .env hygiene check
+        run: |
+          if git ls-files | grep -E '^\.env$|\.db$|\.sqlite3$'; then
+            echo "ERROR: Sensitive .env or database file tracked in git!"
+            exit 1
+          fi
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install & typecheck/build frontend
+        working-directory: frontend
+        run: |
+          npm ci || npm install
+          npm run build
+
+  docker-build-validation:
+    needs: [quality-and-tests, frontend-build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Backend Docker image
+        run: docker build -f backend/Dockerfile -t enterprise-ai-ops-backend:ci .
+      - name: Build MCP Server Docker image
+        run: docker build -f mcp_server/Dockerfile -t enterprise-ai-ops-mcp:ci .
+      - name: Build Frontend Docker image
+        run: docker build -f frontend/Dockerfile -t enterprise-ai-ops-frontend:ci .
+
+  deploy-staging:
+    needs: [docker-build-validation]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure AWS OIDC credentials
+        if: vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
+      - name: Staging deployment placeholder (enabled once ECR/ECS provisioned)
+        run: echo "Staging deployment pipeline ready. Configure AWS_ROLE_ARN variable to activate ECS rollout."
+
+  deploy-production:
+    needs: [deploy-staging]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Production deployment gate
+        run: echo "Production deployment requires GitHub Environment manual approval."
