@@ -60,7 +60,7 @@ class Settings(BaseSettings):
 
     @property
     def is_postgres(self) -> bool:
-        return self.DATABASE_URL.startswith("postgresql")
+        return self.DATABASE_URL.startswith("postgresql") or self.DATABASE_URL.startswith("postgres://")
 
 
 @lru_cache
